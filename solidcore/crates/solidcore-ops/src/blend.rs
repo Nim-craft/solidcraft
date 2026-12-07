@@ -4214,7 +4214,82 @@ fn blend_session(
     options: BlendOptions,
     crossing: &mut Vec<[usize; 2]>,
 ) -> Result<Blended> {
+    let mut trimmed = false;
+    let first = blend_session_trim(
+        body,
+        order,
+        kind,
+        edges,
+        each,
+        edge_turns,
+        setbacks,
+        corners,
+        options,
+        crossing,
+        true,
+        &mut trimmed,
+    );
+    match first {
+        // A concave round trimmed by the walls past its face's convex rims (keep-surface
+        // overflow) that then failed: the blend without that trim on the untouched `body`, so
+        // it is refused as before the trim, never worse (a named size, not a bare failure).
+        Err(e) if trimmed && !matches!(e, Error::Cancelled | Error::OutOfFuel { .. }) => {
+            crossing.clear();
+            let mut again = false;
+            blend_session_trim(
+                body, order, kind, edges, each, edge_turns, setbacks, corners, options, crossing,
+                false, &mut again,
+            )
+        }
+        other => other,
+    }
+}
+
+/// [`blend_session`] with the concave-overflow trim (`Kernel::blend_trims_concave_overflow`)
+/// on or off; `trimmed` says whether the blend took it.
+#[allow(clippy::too_many_arguments)]
+fn blend_session_trim(
+    body: &Body,
+    order: Option<&crate::Order>,
+    kind: Blend,
+    edges: &[usize],
+    each: &[f64],
+    edge_turns: &[EdgeTurn],
+    setbacks: &[SetBack],
+    corners: Corners,
+    options: BlendOptions,
+    crossing: &mut Vec<[usize; 2]>,
+    trim: bool,
+    trimmed: &mut bool,
+) -> Result<Blended> {
     with_body("blend", body, |k, b| {
+        let outer_trim = k.blend_trims_concave_overflow.replace(trim);
+        let outer_trimmed = k.blend_trimmed_concave_overflow.replace(false);
+        let ran = blend_session_on(
+            k, b, order, kind, edges, each, edge_turns, setbacks, corners, options, crossing,
+        );
+        *trimmed = k.blend_trimmed_concave_overflow.replace(outer_trimmed);
+        k.blend_trims_concave_overflow.set(outer_trim);
+        ran
+    })?
+}
+
+/// [`blend_session_trim`]'s run on the kernel's body.
+#[allow(clippy::too_many_arguments)]
+fn blend_session_on(
+    k: &mut Kernel,
+    b: &mut Brep,
+    order: Option<&crate::Order>,
+    kind: Blend,
+    edges: &[usize],
+    each: &[f64],
+    edge_turns: &[EdgeTurn],
+    setbacks: &[SetBack],
+    corners: Corners,
+    options: BlendOptions,
+    crossing: &mut Vec<[usize; 2]>,
+) -> solidcore::Result<Result<Blended>> {
+    {
         // the faces the blend makes, as the kernel's fillet sessions mark them: its log on for
         // this blend, whatever the caller had it at, and put back after
         let outer = k.blend_face_log.replace(BlendFaceLog::default());
@@ -4240,7 +4315,7 @@ fn blend_session(
                 .collect();
             blended
         }))
-    })?
+    }
 }
 
 /// [`blend_impl`] on the kernel's body: every pass, its corners and refusals, the body

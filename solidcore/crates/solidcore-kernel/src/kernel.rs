@@ -1716,6 +1716,16 @@ pub struct Kernel {
     /// that takes every net. A [`Cell`]: the scope is entered and read on paths that hold
     /// `&Kernel` (every surface evaluation).
     pub blend_net_tolerance: Cell<f64>,
+    /// Not upstream: whether a concave round (one that adds material) whose rail runs off its
+    /// face across convex rims is trimmed by the planar walls beyond them (keep-surface
+    /// overflow, owner 2026-12-06) instead of refused as a concave overflow. On by default; the
+    /// ops blend turns it off only to retry a blend that took the trim and then failed, so such
+    /// a blend gets the refusal it had before the trim. A [`Cell`]: the rails are judged
+    /// through `&Kernel`.
+    pub blend_trims_concave_overflow: Cell<bool>,
+    /// Not upstream: set when a blend took the trim of [`Kernel::blend_trims_concave_overflow`]
+    /// (the ops blend clears it before a blend and reads it after a failure).
+    pub blend_trimmed_concave_overflow: Cell<bool>,
     /// Not upstream: the fork's process-wide `SmBlendCounts` (diagnostics only, no
     /// result reads them). A [`Cell`]: the definition's evaluators count through `&Kernel`.
     pub blend_counts: Cell<crate::surface::procedural_blend::BlendCounts>,
@@ -1949,6 +1959,8 @@ impl Kernel {
             cancel: k.cancel.clone(),
             notify_records: crate::topology::topology::NotifyRecords::new(),
             blend_net_tolerance: Cell::new(k.blend_net_tolerance.get()),
+            blend_trims_concave_overflow: Cell::new(k.blend_trims_concave_overflow.get()),
+            blend_trimmed_concave_overflow: Cell::new(k.blend_trimmed_concave_overflow.get()),
             blend_counts: Cell::new(k.blend_counts.get()),
             // (the memo is the kernel's own: a copy starts empty and solves afresh)
             blend_station_memo: RefCell::default(),
@@ -2031,6 +2043,8 @@ impl Kernel {
             cancel: None,
             notify_records: crate::topology::topology::NotifyRecords::new(),
             blend_net_tolerance: Cell::new(0.0),
+            blend_trims_concave_overflow: Cell::new(true),
+            blend_trimmed_concave_overflow: Cell::new(false),
             blend_counts: Cell::new(crate::surface::procedural_blend::BlendCounts::default()),
             blend_station_memo: RefCell::new(
                 crate::blend::fillet_section::definition::StationMemo::default(),
